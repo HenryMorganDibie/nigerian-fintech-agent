@@ -16,6 +16,7 @@ or knows that "oga" means boss/manager, "abeg" means please,
 The LLM system prompt is dynamically adapted based on detected language.
 """
 
+import re
 from typing import Literal
 
 NigerianLanguage = Literal["pidgin", "yoruba", "hausa", "igbo", "english"]
@@ -46,16 +47,35 @@ IGBO_MARKERS = {
 }
 
 
+def _count_markers(text: str, tokens: set, markers: set) -> int:
+    """
+    Count distinct markers present in the text. Single-word markers are matched
+    against the token set; multi-word markers (e.g. "no be", "how far") are matched
+    as whole-word phrases, since they can never equal a single token.
+    """
+    hits = 0
+    for marker in markers:
+        if " " in marker:
+            if re.search(r"(?<!\w)" + re.escape(marker) + r"(?!\w)", text):
+                hits += 1
+        elif marker in tokens:
+            hits += 1
+    return hits
+
+
 def detect_language(text: str) -> NigerianLanguage:
     """Simple keyword-based language detector. Good enough for routing."""
     lower = text.lower()
-    tokens = set(lower.split())
+    # Strip punctuation so "abeg," or "wahala!" still match their markers.
+    normalised = re.sub(r"[^\w\s]", " ", lower)
+    normalised = re.sub(r"\s+", " ", normalised).strip()
+    tokens = set(normalised.split())
 
     scores = {
-        "pidgin": len(tokens & PIDGIN_MARKERS),
-        "yoruba": len(tokens & YORUBA_MARKERS),
-        "hausa": len(tokens & HAUSA_MARKERS),
-        "igbo": len(tokens & IGBO_MARKERS),
+        "pidgin": _count_markers(normalised, tokens, PIDGIN_MARKERS),
+        "yoruba": _count_markers(normalised, tokens, YORUBA_MARKERS),
+        "hausa": _count_markers(normalised, tokens, HAUSA_MARKERS),
+        "igbo": _count_markers(normalised, tokens, IGBO_MARKERS),
     }
 
     best = max(scores, key=lambda k: scores[k])
